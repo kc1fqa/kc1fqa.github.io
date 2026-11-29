@@ -17,8 +17,14 @@ OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "data") / "weather" / "windsor.
 
 def get(url, params):
     q = urllib.parse.urlencode(params)
-    with urllib.request.urlopen(f"{url}?{q}", timeout=60) as r:
-        return json.load(r)
+    req = urllib.request.Request(f"{url}?{q}", headers={"User-Agent": "kc1fqa-seed-to-stash/1.0 (github.com/kc1fqa)", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            body = r.read()
+        return json.loads(body)
+    except Exception as e:
+        print(f"fetch failed: {url} {e}; body starts: {locals().get('body', b'')[:200]!r}")
+        return {}
 
 def hours(js):
     h = js.get("hourly") or {}
@@ -40,10 +46,14 @@ arch_start = START if not days else (arch_end - timedelta(days=10)).isoformat()
 if arch_start <= arch_end.isoformat():
     days.update(hours(get("https://archive-api.open-meteo.com/v1/archive",
                           dict(base, start_date=arch_start, end_date=arch_end.isoformat()))))
-recent = hours(get("https://api.open-meteo.com/v1/forecast", dict(base, past_days=8, forecast_days=1)))
+# forecast API keeps up to 92 past days and is current through today; it fills anything the archive missed
+back = 92 if not days else 10
+recent = hours(get("https://api.open-meteo.com/v1/forecast", dict(base, past_days=back, forecast_days=1)))
 for d, v in recent.items():
-    if d >= (today - timedelta(days=8)).isoformat() and d < today.isoformat():
+    if START <= d < today.isoformat() and (d not in days or d >= (today - timedelta(days=8)).isoformat()):
         days[d] = v
+if not days:
+    sys.exit("no weather data fetched")
 OUT.parent.mkdir(parents=True, exist_ok=True)
 OUT.write_text(json.dumps({"loc": "Windsor, CT 06095", "lat": LAT, "lon": LON,
                            "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
