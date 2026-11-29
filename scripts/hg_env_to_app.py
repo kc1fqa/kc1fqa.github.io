@@ -3,7 +3,7 @@
 (not /hg). Run this on the CSV and write the result to the app database with db_write (set or merge):
   data/users/u_CdsNX_0Pay4npL3isTXUIQ/core/env/<tentId>             {"d": env}
   data/users/u_CdsNX_0Pay4npL3isTXUIQ/core/envh/<tentId>_<yyyymm>   {"d": envh[yyyymm]}
-Tent ids: Bloom 1 mwmpv0j7imqg, Bloom 2 mwmpv0j75e3a, The Nursery mwmpv0j7xwh3.
+Tent ids: 3x3 (was Bloom 1) mwmpv0j7imqg, 4x2 (was Bloom 2) mwmpv0j75e3a, The Nursery mwmpv0j7xwh3.
 Merge into existing docs (db_get first): keep other dates; on an overlapping date, hours in the new
 file replace those hours and other hours stay; rebuild that day's summary (min of lows, max of highs).
 
