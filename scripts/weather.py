@@ -1,61 +1,82 @@
 #!/usr/bin/env python3
-"""Hourly outdoor weather for Windsor, CT 06095, for Seed to Stash.
+"""Hourly outdoor weather near Windsor, CT 06095, for Seed to Stash.
 
+Station: Bradley International Airport (KBDL, WMO 72508), about 4 miles from Windsor.
+Sources, no keys needed:
+  Meteostat bulk hourly file (full history, runs a day or two behind)
+  NWS api.weather.gov observations (last ~7 days, fills the most recent days)
 Writes weather/windsor.json in the data folder given as argv[1]:
-  {"loc": "...", "updated": "...", "d": {"YYYY-MM-DD": [[tempF, rh] or 0, x24]}}
-Source: Open-Meteo (free, no key). Archive API for older days, forecast API's
-past_days for the last week (the archive runs a few days behind).
+  {"loc": ..., "updated": ..., "d": {"YYYY-MM-DD": [[tempF, rh] or 0, x24]}}   (local time)
 Uses only the Python standard library.
 """
-import json, sys, urllib.request, urllib.parse
-from datetime import date, datetime, timedelta, timezone
+import csv, gzip, io, json, sys, urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
-LAT, LON, TZ = 41.8526, -72.6437, "America/New_York"
+TZ = ZoneInfo("America/New_York")
 START = "2026-10-01"
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "data") / "weather" / "windsor.json"
+UA = {"User-Agent": "kc1fqa-seed-to-stash/1.0 (github.com/kc1fqa/kc1fqa.github.io)", "Accept": "*/*"}
 
-def get(url, params):
-    q = urllib.parse.urlencode(params)
-    req = urllib.request.Request(f"{url}?{q}", headers={"User-Agent": "kc1fqa-seed-to-stash/1.0 (github.com/kc1fqa)", "Accept": "application/json"})
+def fetch(url, accept=None):
+    h = dict(UA)
+    if accept: h["Accept"] = accept
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            body = r.read()
-        return json.loads(body)
+        with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=90) as r:
+            return r.read()
     except Exception as e:
-        print(f"fetch failed: {url} {e}; body starts: {locals().get('body', b'')[:200]!r}")
-        return {}
+        print(f"fetch failed: {url}: {e}")
+        return b""
 
-def hours(js):
-    h = js.get("hourly") or {}
-    out = {}
-    for t, temp, rh in zip(h.get("time", []), h.get("temperature_2m", []), h.get("relative_humidity_2m", [])):
-        if temp is None or rh is None:
-            continue
-        d, hh = t[:10], int(t[11:13])
-        out.setdefault(d, [0] * 24)[hh] = [round(temp, 1), round(rh)]
-    return out
+acc = {}   # (local date, hour) -> [temps], [rhs]
+def add(ts_utc, t_c, rh):
+    if t_c is None or rh is None: return
+    loc = ts_utc.astimezone(TZ)
+    k = (loc.strftime("%Y-%m-%d"), loc.hour)
+    a = acc.setdefault(k, [[], []]); a[0].append(t_c * 9 / 5 + 32); a[1].append(rh)
 
-base = {"lat": LAT, "lon": LON, "timezone": TZ, "temperature_unit": "fahrenheit",
-        "hourly": "temperature_2m,relative_humidity_2m"}
+# 1) Meteostat bulk: date,hour,temp,dwpt,rhum,...  (UTC, °C)
+raw = fetch("https://bulk.meteostat.net/v2/hourly/72508.csv.gz")
+n1 = 0
+if raw:
+    try:
+        for row in csv.reader(io.StringIO(gzip.decompress(raw).decode())):
+            if len(row) < 5 or row[0] < START: continue
+            try:
+                ts = datetime.strptime(row[0] + " " + row[1], "%Y-%m-%d %H").replace(tzinfo=timezone.utc)
+                add(ts, float(row[2]) if row[2] else None, float(row[4]) if row[4] else None); n1 += 1
+            except ValueError: pass
+    except Exception as e:
+        print("meteostat parse failed:", e)
+print("meteostat rows", n1)
+
+# 2) NWS observations for the last week (more current)
+n2 = 0
+js = fetch("https://api.weather.gov/stations/KBDL/observations?limit=500", "application/geo+json")
+try:
+    for f in json.loads(js or b"{}").get("features", []):
+        p = f.get("properties", {})
+        t = (p.get("temperature") or {}).get("value"); rh = (p.get("relativeHumidity") or {}).get("value")
+        ts = datetime.fromisoformat(p["timestamp"].replace("Z", "+00:00"))
+        add(ts, t, rh); n2 += 1
+except Exception as e:
+    print("nws parse failed:", e)
+print("nws obs", n2)
+
 old = json.loads(OUT.read_text()) if OUT.exists() else {"d": {}}
 days = old.get("d", {})
-today = date.today()
-arch_end = today - timedelta(days=6)
-arch_start = START if not days else (arch_end - timedelta(days=10)).isoformat()
-if arch_start <= arch_end.isoformat():
-    days.update(hours(get("https://archive-api.open-meteo.com/v1/archive",
-                          dict(base, start_date=arch_start, end_date=arch_end.isoformat()))))
-# forecast API keeps up to 92 past days and is current through today; it fills anything the archive missed
-back = 92 if not days else 10
-recent = hours(get("https://api.open-meteo.com/v1/forecast", dict(base, past_days=back, forecast_days=1)))
-for d, v in recent.items():
-    if START <= d < today.isoformat() and (d not in days or d >= (today - timedelta(days=8)).isoformat()):
-        days[d] = v
+today = datetime.now(TZ).strftime("%Y-%m-%d")
+new = {}
+for (d, h), (ts, rs) in acc.items():
+    if START <= d < today:
+        new.setdefault(d, [0] * 24)[h] = [round(sum(ts) / len(ts), 1), round(sum(rs) / len(rs))]
+for d, hrs in new.items():
+    cur = days.get(d) or [0] * 24
+    days[d] = [hrs[i] or cur[i] for i in range(24)]
 if not days:
     sys.exit("no weather data fetched")
 OUT.parent.mkdir(parents=True, exist_ok=True)
-OUT.write_text(json.dumps({"loc": "Windsor, CT 06095", "lat": LAT, "lon": LON,
-                           "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
+OUT.write_text(json.dumps({"loc": "Bradley Intl (KBDL), near Windsor CT 06095", "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
                            "d": dict(sorted(days.items()))}, separators=(",", ":")))
 print(f"{len(days)} days, {min(days)} to {max(days)}")
