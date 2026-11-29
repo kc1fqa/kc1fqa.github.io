@@ -1,0 +1,44 @@
+# Hourly outdoor weather for Windsor, CT, for Seed to Stash run history.
+# Data goes to the wx-data branch so the site doesn't rebuild every day.
+name: Windsor weather
+
+on:
+  schedule:
+    - cron: "17 9 * * *"     # once a day, 4:17 AM Eastern (EST)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/weather.py, .github/workflows/weather.yml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wx
+  cancel-in-progress: false
+
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          path: site
+      - name: Get current weather data
+        run: |
+          git clone --depth 1 --branch wx-data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data \
+            || (mkdir -p data && cd data && git init -q -b wx-data && git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git")
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Pull weather
+        run: python3 site/scripts/weather.py data
+      - name: Save to wx-data
+        working-directory: data
+        run: |
+          git config user.name "weather bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Windsor weather $(date -u +%Y-%m-%d)" || exit 0
+          git push -q origin HEAD:wx-data
