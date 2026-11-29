@@ -81,7 +81,9 @@ def read(key):
             vals[c.get("instance")] = float(v)
     t, h = vals.get("sensorTemperature"), vals.get("sensorHumidity")
     if t is None or h is None:
-        raise RuntimeError(f"no reading from {d.get('deviceName')}: {sorted(vals)}")
+        caps = [c.get("instance") for c in d.get("capabilities") or []]
+        raw = json.dumps((st.get("payload") or {}).get("capabilities"))[:600]
+        raise RuntimeError(f"no reading from {d.get('deviceName')} {d.get('sku')}; listed {caps}; state {raw}")
     t = t * 9 / 5 + 32 if t < 45 else t      # most models report °F, a few °C
     return d, t, h, vals.get("carbonDioxideConcentration")
 
@@ -103,7 +105,7 @@ def main():
         status.update(ok=True, device=f"{d.get('deviceName')} ({d.get('sku')})", reading=[round(t, 1), h, co2],
                       at=now.strftime("%Y-%m-%d %H:%M"))
     except Exception as e:  # keep the job green; the status file says what went wrong
-        status.update(ok=False, error=str(e)[:300])
+        status.update(ok=False, error=str(e)[:1200])
     store["updated"] = status["ran"]
     f.write_text(json.dumps(store, separators=(",", ":")))
     sf.write_text(json.dumps(status, indent=1))
