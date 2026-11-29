@@ -3,7 +3,7 @@
 
 Station: Bradley International Airport (KBDL, WMO 72508), about 4 miles from Windsor.
 Sources, no keys needed:
-  Meteostat bulk hourly file (full history, runs a day or two behind)
+  Iowa Environmental Mesonet ASOS archive (full history)
   NWS api.weather.gov observations (last ~7 days, fills the most recent days)
 Writes weather/windsor.json in the data folder given as argv[1]:
   {"loc": ..., "updated": ..., "d": {"YYYY-MM-DD": [[tempF, rh] or 0, x24]}}   (local time)
@@ -36,20 +36,20 @@ def add(ts_utc, t_c, rh):
     k = (loc.strftime("%Y-%m-%d"), loc.hour)
     a = acc.setdefault(k, [[], []]); a[0].append(t_c * 9 / 5 + 32); a[1].append(rh)
 
-# 1) Meteostat bulk: date,hour,temp,dwpt,rhum,...  (UTC, °C)
-raw = fetch("https://bulk.meteostat.net/v2/hourly/72508.csv.gz")
+# 1) Iowa Environmental Mesonet ASOS archive (full history, UTC timestamps, °F / %)
 n1 = 0
-if raw:
+end = datetime.now(timezone.utc) + timedelta(days=1)
+start = datetime.strptime(START, "%Y-%m-%d").replace(tzinfo=timezone.utc) if not (OUT.exists()) else end - timedelta(days=12)
+url = ("https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?station=BDL&data=tmpf&data=relh&tz=Etc/UTC&format=onlycomma&latlon=no&missing=M&trace=T&report_type=3"
+       f"&year1={start.year}&month1={start.month}&day1={start.day}&year2={end.year}&month2={end.month}&day2={end.day}")
+txt = fetch(url).decode(errors="replace")
+for row in csv.DictReader(io.StringIO(txt)):
     try:
-        for row in csv.reader(io.StringIO(gzip.decompress(raw).decode())):
-            if len(row) < 5 or row[0] < START: continue
-            try:
-                ts = datetime.strptime(row[0] + " " + row[1], "%Y-%m-%d %H").replace(tzinfo=timezone.utc)
-                add(ts, float(row[2]) if row[2] else None, float(row[4]) if row[4] else None); n1 += 1
-            except ValueError: pass
-    except Exception as e:
-        print("meteostat parse failed:", e)
-print("meteostat rows", n1)
+        if row.get("tmpf") in (None, "M") or row.get("relh") in (None, "M"): continue
+        ts = datetime.strptime(row["valid"], "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+        add(ts, (float(row["tmpf"]) - 32) * 5 / 9, float(row["relh"])); n1 += 1
+    except (ValueError, KeyError): pass
+print("iem rows", n1)
 
 # 2) NWS observations for the last week (more current)
 n2 = 0
