@@ -1,0 +1,50 @@
+# Lung room readings (Govee Smart CO2 Monitor) for Seed to Stash.
+# Hourly averages go to the room-data branch, kept as a single commit.
+name: Lung room
+
+on:
+  schedule:
+    - cron: "4,19,34,49 * * * *"   # every 15 minutes
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/lung.py, .github/workflows/lung.yml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lung
+  cancel-in-progress: false
+
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts
+            assets/hg/bloom1_room.csv
+          sparse-checkout-cone-mode: false
+          path: site
+      - name: Get current lung room data
+        run: |
+          git clone --depth 1 --branch room-data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data \
+            || (mkdir -p data && cd data && git init -q -b room-data && git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git")
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Read the monitor
+        run: python3 site/scripts/lung.py data site
+        env:
+          GOVEE_API_KEY: ${{ secrets.GOVEE_API_KEY }}
+      - name: Save to room-data
+        working-directory: data
+        run: |
+          git config user.name "lung room bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q --orphan fresh
+          git add -A
+          git commit -q -m "Lung room $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
+          git push -q -f origin fresh:room-data
