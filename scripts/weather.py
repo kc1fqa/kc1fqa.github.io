@@ -39,7 +39,9 @@ def add(ts_utc, t_c, rh):
 # 1) Iowa Environmental Mesonet ASOS archive (full history, UTC timestamps, °F / %)
 n1 = 0
 end = datetime.now(timezone.utc) + timedelta(days=1)
-start = datetime.strptime(START, "%Y-%m-%d").replace(tzinfo=timezone.utc) if not (OUT.exists()) else end - timedelta(days=12)
+_prev = json.loads(OUT.read_text()).get("d", {}) if OUT.exists() else {}
+full = not _prev or min(_prev) > START
+start = datetime.strptime(START, "%Y-%m-%d").replace(tzinfo=timezone.utc) if full else end - timedelta(days=12)
 url = ("https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?station=BDL&data=tmpf&data=relh&tz=Etc/UTC&format=onlycomma&latlon=no&missing=M&trace=T&report_type=3"
        f"&year1={start.year}&month1={start.month}&day1={start.day}&year2={end.year}&month2={end.month}&day2={end.day}")
 txt = fetch(url).decode(errors="replace")
