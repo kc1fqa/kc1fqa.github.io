@@ -1,0 +1,5 @@
+{
+ "ran": "2026-12-12T17:58:22+00:00",
+ "ok": false,
+ "error": "no reading from Smart CO\u2082 Monitor H5140; listed ['carbonDioxideConcentration', 'sensorTemperature', 'sensorHumidity']; state [{\"type\": \"devices.capabilities.online\", \"instance\": \"online\", \"state\": {\"value\": false}}, {\"type\": \"devices.capabilities.property\", \"instance\": \"carbonDioxideConcentration\", \"state\": {\"value\": \"\"}}, {\"type\": \"devices.capabilities.property\", \"instance\": \"sensorTemperature\", \"state\": {\"value\": \"\"}}, {\"type\": \"devices.capabilities.property\", \"instance\": \"sensorHumidity\", \"state\": {\"value\": \"\"}}]"
+}
