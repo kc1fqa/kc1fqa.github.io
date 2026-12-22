@@ -18,13 +18,16 @@ from datetime import datetime
 def svp(c): return 0.6108 * math.exp(17.27 * c / (c + 237.3))
 def vpd(t, rh): return svp((t - 32) * 5 / 9) * (1 - rh / 100)
 out, frm, files = sys.argv[1], sys.argv[2], sys.argv[3:]
-rows = {}
+rows, bad = {}, 0
 for f in files:
     for r in csv.DictReader(open(f)):
         try:
             ts = datetime.strptime(r["time"].strip()[:16], "%Y-%m-%d %H:%M")
             t, rh = float(r["temp_f"]), float(r["rh"])
         except Exception:
+            continue
+        if not (20 <= t <= 130 and 0 <= rh <= 100):  # sensor glitch (seen: 551.1F, -414.9F); also drops nan
+            bad += 1
             continue
         v = float(r["vpd"]) if r.get("vpd") not in (None, "") else vpd(t, rh)
         rows[ts] = (t, rh, v)
@@ -44,4 +47,4 @@ envh = defaultdict(dict)
 for d, hs in sorted(hour.items()):
     envh[d[:7].replace("-", "")][d] = [[r1(sum(x[0] for x in a) / len(a)), r1(sum(x[1] for x in a) / len(a))] if a else 0 for a in hs]
 json.dump({"env": env, "envh": envh}, open(out, "w"), separators=(",", ":"))
-print(f"{len(rows)} readings, {len(env)} days {min(env) if env else '-'}..{max(env) if env else '-'}, env {len(json.dumps(env))}B, envh " + ", ".join(f"{k}:{len(json.dumps(v))}B" for k, v in envh.items()))
+print(f"{len(rows)} readings, {bad} bad skipped, {len(env)} days {min(env) if env else '-'}..{max(env) if env else '-'}, env {len(json.dumps(env))}B, envh " + ", ".join(f"{k}:{len(json.dumps(v))}B" for k, v in envh.items()))
