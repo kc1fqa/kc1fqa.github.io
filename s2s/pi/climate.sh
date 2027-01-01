@@ -6,7 +6,7 @@
 set -euo pipefail
 main() {
   local dir="${S2S_HOME:-$HOME/.seed-to-stash}" src="${S2S_SRC:-https://kc1fqa.com/s2s/pi}"
-  local keys="https://github.com/kc1fqa/kc1fqa.github.io/settings/keys/new" tag="# seed-to-stash climate"
+  local keys="https://github.com/kc1fqa/s2s-climate/settings/keys/new" tag="# seed-to-stash climate"
   if [ "$(id -u)" = 0 ] && [ -z "${S2S_TEST:-}" ]; then echo "Run this as your normal user, without sudo."; exit 1; fi
   if [ "${1:-}" = remove ]; then
     (crontab -l 2>/dev/null | grep -vF "$tag" || true) | crontab -
@@ -31,7 +31,7 @@ main() {
   echo "Step 1 of 2: your logins. They stay on this Pi."; echo
   python3 "$dir/climate.py" setup
 
-  echo; echo "Step 2 of 2: let this Pi send readings to your site."
+  echo; echo "Step 2 of 2: let this Pi send readings to your private s2s-climate repo."
   [ -f "$dir/github_key" ] || ssh-keygen -q -t ed25519 -N "" -C "seed-to-stash-pi" -f "$dir/github_key"
   if ! python3 "$dir/climate.py" push >/dev/null 2>&1; then
     echo; echo "1. Open this page and sign in to GitHub:"; echo "     $keys"

@@ -8,7 +8,7 @@
 
 Reads the AC Infinity controllers (cloud API used by their app; unofficial) and the
 Govee Wi-Fi sensors (official Developer API). Every reading stays in climate.db here.
-Only hourly averages go to the climate-data branch of the site repo: no logins,
+Only hourly averages go to the private kc1fqa/s2s-climate repo: no logins,
 no serial numbers. AC Infinity is each tent's main sensor. Govee fills hours it missed.
 """
 import fcntl, getpass, json, math, os, re, sqlite3, subprocess, sys, time, uuid
@@ -23,8 +23,8 @@ STATE = HOME / "state.json"
 TZ = ZoneInfo("America/New_York")
 ACI = os.environ.get("S2S_ACI", "https://www.acinfinityserver.com")
 GOVEE = os.environ.get("S2S_GOVEE", "https://openapi.api.govee.com")
-REMOTE = os.environ.get("S2S_REMOTE", "git@github.com:kc1fqa/kc1fqa.github.io.git")
-BRANCH = "climate-data"
+REMOTE = os.environ.get("S2S_REMOTE", "git@github.com:kc1fqa/s2s-climate.git")
+BRANCH = "main"
 PUSH_EVERY = 30 * 60
 KEEP_DAYS = 30          # days sent to GitHub; the database here keeps everything
 # device name in its app (lower case) -> place
@@ -239,6 +239,7 @@ def push(state):
     if not (REPO / ".git").exists():
         git("init", "-q")
         git("remote", "add", "origin", REMOTE)
+    git("remote", "set-url", "origin", REMOTE)
     git("config", "user.name", "Seed to Stash Pi")
     git("config", "user.email", "pi@kc1fqa.com")
     (REPO / "climate.json").write_text(json.dumps(export(state), separators=(",", ":")))

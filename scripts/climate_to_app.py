@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load the Pi's tent climate (climate-data branch, climate.json) into Seed to Stash.
+"""Load the Pi's tent climate (private repo kc1fqa/s2s-climate, climate.json) into Seed to Stash.
   climate_to_app.py paths climate.json               print the app documents to read first, one per line
   climate_to_app.py build climate.json OUTDIR FILES  FILES are the files db_get saved (as_file) for those documents
                                                      prints [{op, path, file_path, ifVersion?}] for db_write_files
