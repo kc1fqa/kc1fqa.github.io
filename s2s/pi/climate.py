@@ -156,7 +156,7 @@ def govee_read(conf, state):
             if online and sane(t, h):
                 row = (t, h, vpd(t, h), vals.get("carbonDioxideConcentration"))
         except (urllib.error.URLError, ValueError, OSError) as e:
-            print(f"Govee {d['name']}: {e}")
+            state.setdefault("soft", []).append(f"Govee {d['name']}: {e}")
         out.append({"src": "govee", "name": d["name"], "place": d["place"], "online": online, "row": row, "ports": []})
     return out
 
@@ -171,6 +171,7 @@ def db():
 
 def read_all(conf, state):
     got, errs = [], []
+    state["soft"] = []
     for name, need, fn in (("AC Infinity", "aci_email", aci_read), ("Govee", "govee_key", govee_read)):
         if not conf.get(need):
             continue
@@ -178,6 +179,12 @@ def read_all(conf, state):
             got += fn(conf, state)
         except (LoginError, RuntimeError, urllib.error.URLError, KeyError, TypeError, ValueError, OSError) as e:
             errs.append(f"{name}: {e}")
+    errs += state.pop("soft")
+    if conf.get("govee_key") and not any(g["src"] == "govee" for g in got) and not errs:
+        errs.append("Govee: the key works, but no Wi-Fi sensors are on that account")
+    state["devices"] = [{"src": g["src"], "name": g["name"], "place": g["place"], "online": g["online"], "read": bool(g["row"])} for g in got]
+    if not conf.get("govee_key"):
+        state["devices"].append({"src": "govee", "name": "(no key entered)", "place": None, "online": False, "read": False})
     return got, errs
 
 
@@ -225,7 +232,7 @@ def export(state):
         for day in o["ports"].values():
             for q in day.values():
                 q[2] = round(q[2] / (q[0] / 5), 1)
-    return {"updated": datetime.now(TZ).isoformat(timespec="seconds"), "errors": state.get("errors", []), "places": out}
+    return {"updated": datetime.now(TZ).isoformat(timespec="seconds"), "errors": state.get("errors", []), "devices": state.get("devices", []), "places": out}
 
 
 def git(*a):
@@ -274,39 +281,41 @@ def show(got):
 def setup():
     HOME.mkdir(mode=0o700, exist_ok=True)
     conf, state = load(CONF, {}), {}
-    if conf and input("You already have logins saved. Keep them? [Y/n] ").strip().lower() not in ("n", "no"):
-        pass
-    else:
+    if conf and input("You already have logins saved. Keep them? [Y/n] ").strip().lower() in ("n", "no"):
         conf = {k: v for k, v in conf.items() if k == "places"}
-        print("\nNothing shows while you type or paste passwords and keys. That's normal.\nTo paste in the terminal, use Ctrl+Shift+V.\n")
-        while True:
-            conf["aci_email"] = input("AC Infinity email (Enter to skip): ").strip()
-            if not conf["aci_email"]:
-                break
-            conf["aci_password"] = getpass.getpass("AC Infinity password: ")
-            try:
-                aci_login(conf)
-                print("  AC Infinity works.\n")
-                break
-            except LoginError as e:
-                print(f"  {e}. Try again.\n")
-            except (urllib.error.URLError, ValueError, OSError) as e:
-                print(f"  Couldn't reach AC Infinity ({e}). Check the Pi's internet, then try again.\n")
-        while True:
-            conf["govee_key"] = re.sub(r"\s", "", getpass.getpass("Govee API key (Enter to skip): "))
-            if not conf["govee_key"]:
-                break
-            try:
-                govee_devices(conf)
-                print("  Govee works.\n")
-                break
-            except (LoginError, urllib.error.HTTPError) as e:
-                print(f"  Govee didn't take that key ({e}). Try again.\n")
-            except (urllib.error.URLError, ValueError, OSError) as e:
-                print(f"  Couldn't reach Govee ({e}). Check the Pi's internet, then try again.\n")
-        if not conf["aci_email"] and not conf["govee_key"]:
-            sys.exit("No logins entered, so there's nothing to read. Run the install command again when you have them.")
-        save(CONF, conf)
+    if not conf.get("aci_email") or not conf.get("govee_key"):
+        print("\nNothing shows while you type or paste passwords and keys. That's normal.\nTo paste, use Ctrl+Shift+V on the Pi, or Cmd+V from a Mac.\n")
+    while not conf.get("aci_email"):
+        conf["aci_email"] = input("AC Infinity email (Enter to skip): ").strip()
+        if not conf["aci_email"]:
+            break
+        conf["aci_password"] = getpass.getpass("AC Infinity password: ")
+        try:
+            aci_login(conf)
+            print("  AC Infinity works.\n")
+            break
+        except LoginError as e:
+            print(f"  {e}. Try again.\n")
+        except (urllib.error.URLError, ValueError, OSError) as e:
+            print(f"  Couldn't reach AC Infinity ({e}). Check the Pi's internet, then try again.\n")
+        conf["aci_email"] = ""
+    while not conf.get("govee_key"):
+        conf["govee_key"] = re.sub(r"\s", "", getpass.getpass("Govee API key (Enter to skip): "))
+        if not conf["govee_key"]:
+            print("  Skipped Govee.\n")
+            break
+        try:
+            n = len(govee_devices(conf))
+            print(f"  Govee works, {n} Wi-Fi sensor{'' if n == 1 else 's'} found.\n")
+            break
+        except (LoginError, urllib.error.HTTPError) as e:
+            print(f"  Govee didn't take that key ({e}). Try again.\n")
+        except (urllib.error.URLError, ValueError, OSError) as e:
+            print(f"  Couldn't reach Govee ({e}). Check the Pi's internet, then try again.\n")
+        conf["govee_key"] = ""
+    if not conf.get("aci_email") and not conf.get("govee_key"):
+        sys.exit("No logins entered, so there's nothing to read. Run the install command again when you have them.")
+    save(CONF, conf)
     got, errs = read_all(conf, state)
     print("Here's what I can see:\n")
     show(got)
